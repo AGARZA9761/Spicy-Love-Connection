@@ -40,9 +40,12 @@ input,textarea,select{font:inherit;width:100%;padding:10px;margin:4px 0 12px;bor
 <label>Email<input id="email" type="email" autocomplete="email"></label>
 <label>Password<input id="pass" type="password" autocomplete="current-password"></label>
 <label><input id="agree" type="checkbox" style="width:auto"> I’m 18 or older and agree to the <a href="terms.html" target="_blank" style="color:inherit">terms and privacy policy</a>.</label>
-<div class="row"><button id="join">Join</button><button id="login">Sign in</button></div></section>
+<div class="row"><button id="join">Join</button><button id="login">Sign in</button><button id="forgot">Forgot password</button></div></section>
 <section id="app" hidden>
 <button id="logout">Sign out</button>
+<details id="pwbox"><summary>Change password</summary>
+<label>New password<input id="newpass" type="password" autocomplete="new-password" minlength="8"></label>
+<button id="setpass">Save new password</button></details>
 <h2>Your profile</h2>
 <label id="bwrap">Birthdate (kept private)<input id="birth" type="date"></label>
 <label>First name<input id="name" maxlength="40"></label>
@@ -72,8 +75,22 @@ let me = null;
 const creds = () => ({email: $("email").value.trim(), password: $("pass").value});
 $("join").onclick = async () => { if (!$("agree").checked) return say("Check the box to agree before joining."); const {error} = await db.auth.signUp(creds()); say(error ? error.message : "Check your email to confirm, then sign in."); };
 $("login").onclick = async () => { const {error} = await db.auth.signInWithPassword(creds()); say(error ? error.message : ""); };
+$("forgot").onclick = async () => {
+  const email = $("email").value.trim();
+  if (!email) return say("Type your email first, then tap Forgot password.");
+  const {error} = await db.auth.resetPasswordForEmail(email, {redirectTo: location.origin + location.pathname});
+  say(error ? error.message : "If that email has an account, a reset link is on its way.");
+};
+$("setpass").onclick = async () => {
+  const password = $("newpass").value;
+  if (password.length < 8) return say("Use at least 8 characters.");
+  const {error} = await db.auth.updateUser({password});
+  if (error) return say(error.message);
+  $("newpass").value = ""; $("pwbox").open = false; say("Password changed.");
+};
 $("logout").onclick = () => db.auth.signOut();
-db.auth.onAuthStateChange((_, session) => {
+db.auth.onAuthStateChange((event, session) => {
+  if (event === "PASSWORD_RECOVERY") { $("pwbox").open = true; setTimeout(() => say("Type your new password under Change password, then save it."), 0); }
   me = session && session.user;
   $("auth").hidden = !!me; $("app").hidden = !me;
   if (me) setTimeout(load, 0); else { closeChat(); $("people").replaceChildren(); $("log").replaceChildren(); }
