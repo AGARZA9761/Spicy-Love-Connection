@@ -49,6 +49,10 @@ input,textarea,select{font:inherit;width:100%;padding:10px;margin:4px 0 12px;bor
 <label>About you<textarea id="bio" maxlength="500"></textarea></label>
 <label>Spice level<select id="heat"><option>Mild</option><option>Medium</option><option>Hot</option></select></label>
 <button id="save">Save profile</button>
+<section id="chat" hidden><h2 id="who"></h2>
+<div id="log" class="card" style="max-height:300px;overflow:auto;white-space:pre-wrap"></div>
+<label>Message<textarea id="text" maxlength="1000"></textarea></label>
+<div class="row"><button id="send">Send</button><button id="close">Close chat</button></div></section>
 <h2>Meet members</h2>
 <label>Show<select id="filter"><option value="">Everyone</option><option>Mild</option><option>Medium</option><option>Hot</option></select></label>
 <div class="grid" id="people"></div></section>
@@ -71,7 +75,7 @@ $("logout").onclick = () => db.auth.signOut();
 db.auth.onAuthStateChange((_, session) => {
   me = session && session.user;
   $("auth").hidden = !!me; $("app").hidden = !me;
-  if (me) setTimeout(load, 0); else $("people").replaceChildren();
+  if (me) setTimeout(load, 0); else { closeChat(); $("people").replaceChildren(); $("log").replaceChildren(); }
 });
 async function load() {
   const age = await db.from("ages").select("id").eq("id", me.id).maybeSingle();
@@ -85,6 +89,8 @@ async function browse() {
   if ($("filter").value) q = q.eq("heat", $("filter").value);
   const {data, error} = await q;
   if (error) return say(error.message);
+  const inbox = await db.from("messages").select("sender").eq("recipient", me.id);
+  const wrote = new Set((inbox.data || []).map(m => m.sender));
   const el = (tag, text) => Object.assign(document.createElement(tag), {textContent: text});
   $("people").replaceChildren(...data.map(p => {
     const card = el("div", ""); card.className = "card";
@@ -94,11 +100,52 @@ async function browse() {
       const r = await db.from("reports").insert({reported: p.id, reason: "Reported from browse"});
       say(r.error ? r.error.message : "Report sent.");
     };
-    card.append(el("h3", p.name), el("p", p.city + ", " + p.heat), el("p", p.bio), report);
+    const chat = el("button", wrote.has(p.id) ? "Message (they wrote you)" : "Message");
+    chat.onclick = () => openChat(p);
+    const block = el("button", "Block");
+    let sure = false;
+    block.onclick = async () => {
+      if (!sure) { sure = true; block.textContent = "Tap again to block"; return; }
+      const r = await db.from("blocks").insert({blocked: p.id});
+      if (r.error) return say(r.error.message);
+      if (other === p.id) closeChat();
+      say("Blocked."); browse();
+    };
+    const row = el("div", ""); row.className = "row"; row.append(chat, block, report);
+    card.append(el("h3", p.name), el("p", p.city + ", " + p.heat), el("p", p.bio), row);
     return card;
   }));
   if (!data.length) $("people").append(el("p", "No members to show yet."));
 }
+let other = null, otherName = "", timer = null;
+function closeChat() { other = null; clearInterval(timer); $("chat").hidden = true; }
+function openChat(p) {
+  closeChat(); other = p.id; otherName = p.name;
+  $("who").textContent = "Chat with " + p.name; $("text").value = ""; $("log").replaceChildren();
+  $("chat").hidden = false; $("chat").scrollIntoView(); loadChat();
+  timer = setInterval(loadChat, 5000);
+}
+async function loadChat() {
+  const id = other;
+  if (!id) return;
+  const {data, error} = await db.from("messages").select()
+    .or(`sender.eq.${id},recipient.eq.${id}`).order("id", {ascending: false}).limit(100);
+  if (id !== other) return;
+  if (error) return say(error.message);
+  $("log").replaceChildren(...data.reverse().map(m => Object.assign(document.createElement("p"),
+    {textContent: (m.sender === me.id ? "You: " : otherName + ": ") + m.body})));
+  $("log").scrollTop = $("log").scrollHeight;
+}
+$("send").onclick = async () => {
+  const body = $("text").value.trim();
+  if (!body || !other) return;
+  $("send").disabled = true;
+  const {error} = await db.from("messages").insert({recipient: other, body});
+  $("send").disabled = false;
+  if (error) return say("Message not sent. Save your profile first. " + error.message);
+  $("text").value = ""; loadChat();
+};
+$("close").onclick = closeChat;
 $("filter").onchange = browse;
 $("save").onclick = async () => {
   if (!$("bwrap").hidden) {
