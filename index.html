@@ -53,6 +53,10 @@ input,textarea,select{font:inherit;width:100%;padding:10px;margin:4px 0 12px;bor
 <label>About you<textarea id="bio" maxlength="500"></textarea></label>
 <label>Spice level<select id="heat"><option>Mild</option><option>Medium</option><option>Hot</option></select></label>
 <button id="save">Save profile</button>
+<h2>Your photo</h2><p id="photostatus"></p>
+<img id="myphoto" alt="Your profile photo" style="max-width:220px;width:100%;border-radius:18px" hidden>
+<label>Choose a photo of yourself (no nudity)<input id="photo" type="file" accept="image/*"></label>
+<button id="nophoto">Remove photo</button>
 <section id="chat" hidden><h2 id="who"></h2>
 <div id="log" class="card" style="max-height:300px;overflow:auto;white-space:pre-wrap"></div>
 <label>Message<textarea id="text" maxlength="1000"></textarea></label>
@@ -103,6 +107,7 @@ async function load() {
   $("bwrap").hidden = !!age.data;
   const mine = await db.from("profiles").select().eq("id", me.id).maybeSingle();
   for (const k of ["name","city","bio","heat"]) $(k).value = mine.data ? mine.data[k] : (k === "heat" ? "Mild" : "");
+  loadPhoto();
   browse();
 }
 async function browse() {
@@ -122,6 +127,12 @@ async function browse() {
   }));
   const inbox = await db.from("messages").select("sender").eq("recipient", me.id);
   const wrote = new Set((inbox.data || []).map(m => m.sender));
+  const pics = await db.from("photos").select("id,path").eq("approved", true).in("id", data.map(p => p.id));
+  const urls = {};
+  if (pics.data && pics.data.length) {
+    const signed = await db.storage.from("photos").createSignedUrls(pics.data.map(x => x.path), 3600);
+    for (const x of pics.data) urls[x.id] = (signed.data || []).find(u => u.path === x.path)?.signedUrl;
+  }
   const el = (tag, text) => Object.assign(document.createElement(tag), {textContent: text});
   $("people").replaceChildren(...data.map(p => {
     const card = el("div", ""); card.className = "card";
@@ -144,6 +155,8 @@ async function browse() {
     };
     const row = el("div", ""); row.className = "row"; row.append(chat, block, report);
     card.append(el("h3", p.name), el("p", p.city + ", " + p.heat), el("p", p.bio), row);
+    if (urls[p.id]) card.prepend(Object.assign(document.createElement("img"),
+      {src: urls[p.id], alt: "Photo of " + p.name, style: "width:100%;border-radius:12px"}));
     return card;
   }));
   if (!data.length) $("people").append(el("p", "No members to show yet."));
@@ -177,12 +190,63 @@ $("send").onclick = async () => {
   $("text").value = ""; loadChat();
 };
 $("close").onclick = closeChat;
+async function loadPhoto() {
+  const {data} = await db.from("photos").select().eq("id", me.id).maybeSingle();
+  $("myphoto").hidden = true; $("myphoto").removeAttribute("src");
+  $("photostatus").textContent = !data ? "No photo yet." : data.approved ? "Approved. Members can see it." : "Waiting for approval.";
+  if (!data) return;
+  const signed = await db.storage.from("photos").createSignedUrl(data.path, 3600);
+  if (signed.data) { $("myphoto").src = signed.data.signedUrl; $("myphoto").hidden = false; }
+}
+async function removePhoto() {
+  const old = await db.from("photos").select("path").eq("id", me.id).maybeSingle();
+  if (!old.data) return;
+  const r = await db.from("photos").delete().eq("id", me.id);
+  if (r.error) throw r.error;
+  await db.storage.from("photos").remove([old.data.path]);
+}
+// Redraws the picture, which shrinks it and drops hidden details such as location
+async function shrink(file) {
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, 1000 / Math.max(img.width, img.height));
+  const c = Object.assign(document.createElement("canvas"), {width: Math.round(img.width * k), height: Math.round(img.height * k)});
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(done => c.toBlob(done, "image/jpeg", 0.85));
+}
+$("photo").onchange = async () => {
+  const file = $("photo").files[0];
+  if (!file) return;
+  try {
+    const prof = await db.from("profiles").select("id").eq("id", me.id).maybeSingle();
+    if (!prof.data) return say("Save your profile first, then add a photo.");
+    say("Uploading...");
+    const blob = await shrink(file);
+    const path = me.id + "/" + Date.now() + ".jpg";
+    const up = await db.storage.from("photos").upload(path, blob, {contentType: "image/jpeg"});
+    if (up.error) throw up.error;
+    await removePhoto();
+    const added = await db.from("photos").insert({path});
+    if (added.error) throw added.error;
+    say("Photo sent for approval.");
+  } catch (e) { say("Photo not saved. Try a JPG or PNG. " + e.message); }
+  $("photo").value = ""; loadPhoto();
+};
+$("nophoto").onclick = async () => {
+  try { await removePhoto(); say("Photo removed."); } catch (e) { say(e.message); }
+  loadPhoto();
+};
 let confirmDelete = false;
 $("remove").onclick = async () => {
   if (!confirmDelete) {
     confirmDelete = true; $("remove").textContent = "Tap again to delete forever";
     setTimeout(() => { confirmDelete = false; $("remove").textContent = "Delete my account"; }, 6000);
     return;
+  }
+  const files = await db.storage.from("photos").list(me.id);
+  if (files.error) return say(files.error.message);
+  if (files.data.length) {
+    const gone = await db.storage.from("photos").remove(files.data.map(f => me.id + "/" + f.name));
+    if (gone.error) return say(gone.error.message);
   }
   const {error} = await db.rpc("delete_my_account");
   if (error) return say(error.message);
