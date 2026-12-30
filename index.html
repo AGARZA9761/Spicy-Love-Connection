@@ -39,6 +39,7 @@ input,textarea,select{font:inherit;width:100%;padding:10px;margin:4px 0 12px;bor
 <section id="auth"><h2>Join or sign in</h2>
 <label>Email<input id="email" type="email" autocomplete="email"></label>
 <label>Password<input id="pass" type="password" autocomplete="current-password"></label>
+<label><input id="agree" type="checkbox" style="width:auto"> I’m 18 or older and agree to the <a href="terms.html" target="_blank" style="color:inherit">terms and privacy policy</a>.</label>
 <div class="row"><button id="join">Join</button><button id="login">Sign in</button></div></section>
 <section id="app" hidden>
 <button id="logout">Sign out</button>
@@ -69,7 +70,7 @@ else {
 const db = supabase.createClient(URL_, KEY);
 let me = null;
 const creds = () => ({email: $("email").value.trim(), password: $("pass").value});
-$("join").onclick = async () => { const {error} = await db.auth.signUp(creds()); say(error ? error.message : "Check your email to confirm, then sign in."); };
+$("join").onclick = async () => { if (!$("agree").checked) return say("Check the box to agree before joining."); const {error} = await db.auth.signUp(creds()); say(error ? error.message : "Check your email to confirm, then sign in."); };
 $("login").onclick = async () => { const {error} = await db.auth.signInWithPassword(creds()); say(error ? error.message : ""); };
 $("logout").onclick = () => db.auth.signOut();
 db.auth.onAuthStateChange((_, session) => {
