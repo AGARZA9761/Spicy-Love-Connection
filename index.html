@@ -59,7 +59,10 @@ input,textarea,select{font:inherit;width:100%;padding:10px;margin:4px 0 12px;bor
 <div class="row"><button id="send">Send</button><button id="close">Close chat</button></div></section>
 <h2>Meet members</h2>
 <label>Show<select id="filter"><option value="">Everyone</option><option>Mild</option><option>Medium</option><option>Hot</option></select></label>
-<div class="grid" id="people"></div></section>
+<div class="grid" id="people"></div>
+<h2>Blocked members</h2><div id="blocked"></div>
+<h2>Delete account</h2><p>This permanently removes your account, profile and messages.</p>
+<button id="remove">Delete my account</button></section>
 <h2>Stay safe</h2><p>Meet in public, tell a friend where you’re going and never send money to a match.</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -107,6 +110,16 @@ async function browse() {
   if ($("filter").value) q = q.eq("heat", $("filter").value);
   const {data, error} = await q;
   if (error) return say(error.message);
+  const blocks = await db.rpc("my_blocks");
+  $("blocked").replaceChildren(...(blocks.data || []).map(b => {
+    const btn = Object.assign(document.createElement("button"), {textContent: "Unblock " + b.name});
+    btn.onclick = async () => {
+      const r = await db.from("blocks").delete().eq("blocked", b.id);
+      if (r.error) return say(r.error.message);
+      say("Unblocked."); browse();
+    };
+    return btn;
+  }));
   const inbox = await db.from("messages").select("sender").eq("recipient", me.id);
   const wrote = new Set((inbox.data || []).map(m => m.sender));
   const el = (tag, text) => Object.assign(document.createElement(tag), {textContent: text});
@@ -164,6 +177,18 @@ $("send").onclick = async () => {
   $("text").value = ""; loadChat();
 };
 $("close").onclick = closeChat;
+let confirmDelete = false;
+$("remove").onclick = async () => {
+  if (!confirmDelete) {
+    confirmDelete = true; $("remove").textContent = "Tap again to delete forever";
+    setTimeout(() => { confirmDelete = false; $("remove").textContent = "Delete my account"; }, 6000);
+    return;
+  }
+  const {error} = await db.rpc("delete_my_account");
+  if (error) return say(error.message);
+  await db.auth.signOut({scope: "local"});
+  say("Your account was deleted.");
+};
 $("filter").onchange = browse;
 $("save").onclick = async () => {
   if (!$("bwrap").hidden) {
