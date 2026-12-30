@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A Spicy Love Connection</title>
+<meta name="claude:search" content="A preview homepage for an adults-only dating site called A Spicy Love Connection. Visitors pick a spice level to browse example profiles and compare planned membership plans. Warm plum, chili red and marigold design.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#fff1ec;--ink:#2b0a24;--card:#fff;--red:#c81f38;--gold:#ffb400;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1f0719;--ink:#ffe9e4;--card:#35102c;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#1f0719;--ink:#ffe9e4;--card:#35102c;color-scheme:dark}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Bricolage Grotesque",system-ui,sans-serif}
+header{background:var(--red);color:#fff;padding:56px 20px}
+.wrap{max-width:820px;margin:auto}
+h1{font-size:clamp(2.8rem,11vw,5.5rem);line-height:.95;margin:0 0 16px}
+h2{font-size:1.8rem;line-height:1.1;margin:48px 0 16px}
+main{padding:0 20px 40px}
+button,.btn{font:inherit;font-weight:800;border:2px solid currentColor;border-radius:99px;padding:10px 20px;background:none;color:inherit;cursor:pointer;text-decoration:none;display:inline-block}
+.btn{background:var(--gold);border-color:var(--gold);color:#2b0a24}
+button[aria-pressed="true"]{background:var(--red);border-color:var(--red);color:#fff}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:16px}
+.card{background:var(--card);border-radius:18px;padding:20px}
+.card h3{margin:0 0 6px}
+.price{font-size:2rem;font-weight:800}
+input,textarea,select{font:inherit;width:100%;padding:10px;margin:4px 0 12px;border-radius:10px;border:2px solid var(--red);background:var(--card);color:var(--ink)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>A Spicy Love Connection</h1>
+<p>Dating for grown folks, 18 and up. Pick your heat and meet someone who matches it.</p></div></header>
+<main class="wrap">
+<p id="msg" role="status"></p>
+<section id="auth"><h2>Join or sign in</h2>
+<label>Email<input id="email" type="email" autocomplete="email"></label>
+<label>Password<input id="pass" type="password" autocomplete="current-password"></label>
+<div class="row"><button id="join">Join</button><button id="login">Sign in</button></div></section>
+<section id="app" hidden>
+<button id="logout">Sign out</button>
+<h2>Your profile</h2>
+<label id="bwrap">Birthdate (kept private)<input id="birth" type="date"></label>
+<label>First name<input id="name" maxlength="40"></label>
+<label>City<input id="city" maxlength="60"></label>
+<label>About you<textarea id="bio" maxlength="500"></textarea></label>
+<label>Spice level<select id="heat"><option>Mild</option><option>Medium</option><option>Hot</option></select></label>
+<button id="save">Save profile</button>
+<h2>Meet members</h2>
+<label>Show<select id="filter"><option value="">Everyone</option><option>Mild</option><option>Medium</option><option>Hot</option></select></label>
+<div class="grid" id="people"></div></section>
+<h2>Stay safe</h2><p>Meet in public, tell a friend where you’re going and never send money to a match.</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// Supabase project (both values are safe to be public)
+const URL_ = "https://iyattpaefcmrfjgyjrvv.supabase.co", KEY = "sb_publishable_NkDrTKMlf2EQxs6Rsjr35Q_FbcaKMVi";
+const $ = id => document.getElementById(id);
+const say = t => { $("msg").textContent = t; $("msg").scrollIntoView({block:"nearest"}); };
+if (URL_.startsWith("YOUR_")) say("Setup needed: add your Supabase URL and key in this file.");
+else {
+const db = supabase.createClient(URL_, KEY);
+let me = null;
+const creds = () => ({email: $("email").value.trim(), password: $("pass").value});
+$("join").onclick = async () => { const {error} = await db.auth.signUp(creds()); say(error ? error.message : "Check your email to confirm, then sign in."); };
+$("login").onclick = async () => { const {error} = await db.auth.signInWithPassword(creds()); say(error ? error.message : ""); };
+$("logout").onclick = () => db.auth.signOut();
+db.auth.onAuthStateChange((_, session) => {
+  me = session && session.user;
+  $("auth").hidden = !!me; $("app").hidden = !me;
+  if (me) setTimeout(load, 0); else $("people").replaceChildren();
+});
+async function load() {
+  const age = await db.from("ages").select("id").eq("id", me.id).maybeSingle();
+  $("bwrap").hidden = !!age.data;
+  const mine = await db.from("profiles").select().eq("id", me.id).maybeSingle();
+  for (const k of ["name","city","bio","heat"]) $(k).value = mine.data ? mine.data[k] : (k === "heat" ? "Mild" : "");
+  browse();
+}
+async function browse() {
+  let q = db.from("profiles").select().neq("id", me.id).limit(50);
+  if ($("filter").value) q = q.eq("heat", $("filter").value);
+  const {data, error} = await q;
+  if (error) return say(error.message);
+  const el = (tag, text) => Object.assign(document.createElement(tag), {textContent: text});
+  $("people").replaceChildren(...data.map(p => {
+    const card = el("div", ""); card.className = "card";
+    const report = el("button", "Report");
+    report.onclick = async () => {
+      report.disabled = true;
+      const r = await db.from("reports").insert({reported: p.id, reason: "Reported from browse"});
+      say(r.error ? r.error.message : "Report sent.");
+    };
+    card.append(el("h3", p.name), el("p", p.city + ", " + p.heat), el("p", p.bio), report);
+    return card;
+  }));
+  if (!data.length) $("people").append(el("p", "No members to show yet."));
+}
+$("filter").onchange = browse;
+$("save").onclick = async () => {
+  if (!$("bwrap").hidden) {
+    const a = await db.from("ages").insert({birthdate: $("birth").value || null});
+    if (a.error) return say("Enter your birthdate. You must be 18 or older to join.");
+    $("bwrap").hidden = true;
+  }
+  const row = {id: me.id};
+  for (const k of ["name","city","bio","heat"]) row[k] = $(k).value.trim();
+  if (!row.name) return say("Add your first name.");
+  const {error} = await db.from("profiles").upsert(row);
+  say(error ? error.message : "Profile saved.");
+  browse();
+};
+}
+</script>
+</body>
+</html>
